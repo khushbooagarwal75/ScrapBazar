@@ -1,31 +1,22 @@
 import 'package:flutter/material.dart';
-import '../services/api_service.dart';
-import '../services/auth_service.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import '../providers/auth_provider.dart';
 import '../models/user_model.dart';
 
 /// Profile Screen for viewing and updating user details
-class ProfileScreen extends StatefulWidget {
+class ProfileScreen extends ConsumerStatefulWidget {
   const ProfileScreen({super.key});
 
   @override
-  State<ProfileScreen> createState() => _ProfileScreenState();
+  ConsumerState<ProfileScreen> createState() => _ProfileScreenState();
 }
 
-class _ProfileScreenState extends State<ProfileScreen> {
+class _ProfileScreenState extends ConsumerState<ProfileScreen> {
   final _formKey = GlobalKey<FormState>();
   final _firstNameController = TextEditingController();
   final _emailController = TextEditingController();
 
-  bool _isLoading = true;
   bool _isSaving = false;
-  User? _user;
-  String? _errorMessage;
-
-  @override
-  void initState() {
-    super.initState();
-    _loadUserData();
-  }
 
   @override
   void dispose() {
@@ -34,41 +25,15 @@ class _ProfileScreenState extends State<ProfileScreen> {
     super.dispose();
   }
 
-  Future<void> _loadUserData() async {
-    setState(() {
-      _isLoading = true;
-      _errorMessage = null;
-    });
-
-    // Get user from local storage (saved during login)
-    User? user = await AuthService.getUser();
-
-    if (!mounted) return;
-
-    if (user != null) {
-      _populateFields(user);
-      setState(() {
-        _user = user;
-        _isLoading = false;
-      });
-      debugPrint('Loaded user: ID=${user.id}, Name=${user.name}, Mobile=${user.mobile}');
-    } else {
-      setState(() {
-        _isLoading = false;
-        _errorMessage = 'No user data found. Please login again.';
-      });
-    }
-  }
-
   void _populateFields(User user) {
     _firstNameController.text = user.name ?? '';
     _emailController.text = user.email ?? '';
   }
 
-  Future<void> _handleSave() async {
+  Future<void> _handleSave(User user) async {
     if (!_formKey.currentState!.validate()) return;
 
-    if (_user?.id == null) {
+    if (user.id == null) {
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(
           content: Text('User ID not found. Please login again.'),
@@ -80,31 +45,31 @@ class _ProfileScreenState extends State<ProfileScreen> {
 
     setState(() => _isSaving = true);
 
-    final response = await ApiService.updateProfile(
-      id: _user!.id!,
-      firstName: _firstNameController.text.trim(),
-      email: _emailController.text.trim(),
-    );
+    try {
+      await ref.read(authControllerProvider.notifier).updateUser(
+            user.id!,
+            _firstNameController.text.trim(),
+            _emailController.text.trim(),
+          );
 
-    setState(() => _isSaving = false);
+      setState(() => _isSaving = false);
 
-    if (!mounted) return;
+      if (!mounted) return;
 
-    if (response.success) {
       ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text(response.message ?? 'Profile updated successfully!'),
+        const SnackBar(
+          content: Text('Profile updated successfully!'),
           backgroundColor: Colors.green,
         ),
       );
+    } catch (e) {
+      setState(() => _isSaving = false);
 
-      if (response.data != null) {
-        setState(() => _user = response.data);
-      }
-    } else {
+      if (!mounted) return;
+
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
-          content: Text(response.message ?? 'Failed to update profile'),
+          content: Text(e.toString().replaceAll('Exception: ', '')),
           backgroundColor: Colors.red,
         ),
       );
@@ -113,6 +78,8 @@ class _ProfileScreenState extends State<ProfileScreen> {
 
   @override
   Widget build(BuildContext context) {
+    final authState = ref.watch(authControllerProvider);
+
     return Scaffold(
       backgroundColor: const Color(0xFFF5F5F5),
       appBar: AppBar(
@@ -124,66 +91,98 @@ class _ProfileScreenState extends State<ProfileScreen> {
         foregroundColor: Colors.white,
         elevation: 0,
       ),
-      body: _buildBody(),
-    );
-  }
+      body: authState.when(
+        data: (user) {
+          if (user == null) {
+            return Center(
+              child: Padding(
+                padding: const EdgeInsets.all(24.0),
+                child: Column(
+                  mainAxisAlignment: MainAxisAlignment.center,
+                  children: [
+                    Icon(
+                      Icons.error_outline,
+                      size: 64,
+                      color: Colors.red[300],
+                    ),
+                    const SizedBox(height: 16),
+                    const Text(
+                      'No user data found. Please login again.',
+                      textAlign: TextAlign.center,
+                      style: TextStyle(
+                        fontSize: 16,
+                        color: Colors.grey,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            );
+          }
 
-  Widget _buildBody() {
-    if (_isLoading) {
-      return const Center(
-        child: Column(
-          mainAxisAlignment: MainAxisAlignment.center,
-          children: [
-            CircularProgressIndicator(
-              color: Color(0xFF2E7D32),
-            ),
-            SizedBox(height: 16),
-            Text(
-              'Loading profile...',
-              style: TextStyle(color: Colors.grey),
-            ),
-          ],
-        ),
-      );
-    }
+          // Populate fields when user data is available
+          WidgetsBinding.instance.addPostFrameCallback((_) {
+            if (_firstNameController.text.isEmpty && user.name != null) {
+              _populateFields(user);
+            }
+          });
 
-    if (_errorMessage != null && _user == null) {
-      return Center(
-        child: Padding(
-          padding: const EdgeInsets.all(24.0),
+          return _buildBody(user);
+        },
+        loading: () => const Center(
           child: Column(
             mainAxisAlignment: MainAxisAlignment.center,
             children: [
-              Icon(
-                Icons.error_outline,
-                size: 64,
-                color: Colors.red[300],
+              CircularProgressIndicator(
+                color: Color(0xFF2E7D32),
               ),
-              const SizedBox(height: 16),
+              SizedBox(height: 16),
               Text(
-                _errorMessage!,
-                textAlign: TextAlign.center,
-                style: const TextStyle(
-                  fontSize: 16,
-                  color: Colors.grey,
-                ),
-              ),
-              const SizedBox(height: 24),
-              ElevatedButton.icon(
-                onPressed: _loadUserData,
-                icon: const Icon(Icons.refresh),
-                label: const Text('Retry'),
-                style: ElevatedButton.styleFrom(
-                  backgroundColor: const Color(0xFF2E7D32),
-                  foregroundColor: Colors.white,
-                ),
+                'Loading profile...',
+                style: TextStyle(color: Colors.grey),
               ),
             ],
           ),
         ),
-      );
-    }
+        error: (error, stack) => Center(
+          child: Padding(
+            padding: const EdgeInsets.all(24.0),
+            child: Column(
+              mainAxisAlignment: MainAxisAlignment.center,
+              children: [
+                Icon(
+                  Icons.error_outline,
+                  size: 64,
+                  color: Colors.red[300],
+                ),
+                const SizedBox(height: 16),
+                Text(
+                  error.toString().replaceAll('Exception: ', ''),
+                  textAlign: TextAlign.center,
+                  style: const TextStyle(
+                    fontSize: 16,
+                    color: Colors.grey,
+                  ),
+                ),
+                const SizedBox(height: 24),
+                ElevatedButton.icon(
+                  onPressed: () => ref.read(authControllerProvider.notifier).refreshUser(),
+                  icon: const Icon(Icons.refresh),
+                  label: const Text('Retry'),
+                  style: ElevatedButton.styleFrom(
+                    backgroundColor: const Color(0xFF2E7D32),
+                    foregroundColor: Colors.white,
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
 
+  Widget _buildBody(User user) {
     return SingleChildScrollView(
       padding: const EdgeInsets.all(16),
       child: Form(
@@ -214,22 +213,58 @@ class _ProfileScreenState extends State<ProfileScreen> {
                   ),
                   const SizedBox(height: 16),
                   Text(
-                    _user?.name ?? 'User',
+                    user.name ?? 'User',
                     style: const TextStyle(
                       fontSize: 22,
                       fontWeight: FontWeight.bold,
                       color: Colors.white,
                     ),
                   ),
-                  if (_user?.mobile != null)
-                    Text(
-                      '+91 ${_user!.mobile}',
-                      style: const TextStyle(
-                        fontSize: 14,
-                        color: Colors.white70,
+                  if (user.mobile != null)
+                    Padding(
+                      padding: const EdgeInsets.only(top: 4),
+                      child: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          const Icon(
+                            Icons.phone,
+                            size: 14,
+                            color: Colors.white70,
+                          ),
+                          const SizedBox(width: 4),
+                          Text(
+                            '+91 ${user.mobile}',
+                            style: const TextStyle(
+                              fontSize: 14,
+                              color: Colors.white70,
+                            ),
+                          ),
+                        ],
                       ),
                     ),
-                  if (_user?.id != null)
+                  if (user.email != null && user.email!.isNotEmpty)
+                    Padding(
+                      padding: const EdgeInsets.only(top: 4),
+                      child: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          const Icon(
+                            Icons.email,
+                            size: 14,
+                            color: Colors.white70,
+                          ),
+                          const SizedBox(width: 4),
+                          Text(
+                            user.email!,
+                            style: const TextStyle(
+                              fontSize: 14,
+                              color: Colors.white70,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  if (user.id != null)
                     Container(
                       margin: const EdgeInsets.only(top: 8),
                       padding: const EdgeInsets.symmetric(
@@ -241,7 +276,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
                         borderRadius: BorderRadius.circular(12),
                       ),
                       child: Text(
-                        'User ID: ${_user!.id}',
+                        'User ID: ${user.id}',
                         style: const TextStyle(
                           fontSize: 12,
                           color: Colors.white,
@@ -303,7 +338,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
                               ),
                             ),
                             Text(
-                              '${_user?.id ?? 'N/A'}',
+                              '${user.id ?? 'N/A'}',
                               style: const TextStyle(
                                 fontSize: 16,
                                 fontWeight: FontWeight.w500,
@@ -380,7 +415,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
                     width: double.infinity,
                     height: 52,
                     child: ElevatedButton(
-                      onPressed: _isSaving ? null : _handleSave,
+                      onPressed: _isSaving ? null : () => _handleSave(user),
                       style: ElevatedButton.styleFrom(
                         backgroundColor: const Color(0xFF2E7D32),
                         foregroundColor: Colors.white,

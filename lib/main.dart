@@ -41,7 +41,9 @@ class AuthWrapper extends ConsumerWidget {
         if (user != null) {
           return const ProductListScreen();
         }
-        return const LoginScreen();
+        else{
+          return const LoginScreen();
+        }
       },
       loading: () => const Scaffold(
         backgroundColor: Color(0xFF2E7D32),

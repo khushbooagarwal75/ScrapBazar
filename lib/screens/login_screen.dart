@@ -34,13 +34,27 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
             _mobileController.text.trim(),
             _otpController.text.trim(),
           );
+      
+      // Check if login was successful
+      final authState = ref.read(authControllerProvider);
+      if (authState.hasError) {
+        if (!mounted) return;
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text(authState.error.toString().replaceAll('Exception: ', '')),
+            backgroundColor: Colors.red,
+            duration: const Duration(seconds: 4),
+          ),
+        );
+      }
       // Navigation is handled by AuthWrapper based on state change
     } catch (e) {
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
-          content: Text(e.toString()),
+          content: Text(e.toString().replaceAll('Exception: ', '')),
           backgroundColor: Colors.red,
+          duration: const Duration(seconds: 4),
         ),
       );
     }

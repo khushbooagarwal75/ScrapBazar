@@ -27,14 +27,21 @@ class ApiService {
     required String otp,
   }) async {
     try {
+      print('🔐 Login attempt: mobile=$mobile, otp=$otp');
+      
       final response = await http.post(
         Uri.parse(baseUrl + ApiConstantEndpoint.login),
         headers: await _getHeaders(),
         body: jsonEncode({'mobile': mobile, 'otp': otp}),
       );
 
+      print('📡 Login response status: ${response.statusCode}');
+      print('📡 Login response body: ${response.body}');
+
       final responseData = jsonDecode(response.body);
-      if (response.statusCode == 200) {User user;String? token;
+      if (response.statusCode == 200) {
+        User user;
+        String? token;
         
         if (responseData['data'] != null) {
           user = User.fromJson(responseData['data']);
@@ -56,18 +63,22 @@ class ApiService {
         // Save user data
         await AuthService.saveUser(user);
 
+        print('✅ Login successful: user ID=${user.id}, name=${user.name}');
+
         return ApiResponse.success(
           user,
           message: responseData['message'] ?? 'Login successful',
           statusCode: response.statusCode,
         );
       } else {
+        print('❌ Login failed: ${responseData['message']}');
         return ApiResponse.error(
           responseData['message'] ?? 'Login failed',
           statusCode: response.statusCode,
         );
       }
     } catch (e) {
+      print('❌ Login error: $e');
       return ApiResponse.error(
         'Network error: ${e.toString()}',
         statusCode: 500,
@@ -175,8 +186,8 @@ class ApiService {
           user = User.fromJson(responseData);
         }
 
-        // Update stored user data
-        await AuthService.saveUser(user);
+        // Note: Auth provider will handle saving the merged user data
+        // to preserve all fields including user ID
 
         return ApiResponse.success(
           user,
